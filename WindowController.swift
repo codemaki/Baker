@@ -21,8 +21,9 @@ class WindowController {
             return
         }
 
-        guard let screen = NSScreen.main else {
-            print("Failed to get main screen")
+        // Get the screen where the window is currently located
+        guard let screen = getScreenForWindow(window) else {
+            print("Failed to get screen for window")
             return
         }
 
@@ -49,7 +50,7 @@ class WindowController {
         case .topHalf:
             newFrame = CGRect(
                 x: screenFrame.minX,
-                y: screenFrame.minY,
+                y: screenFrame.minY + screenFrame.height / 2,
                 width: screenFrame.width,
                 height: screenFrame.height / 2
             )
@@ -57,7 +58,7 @@ class WindowController {
         case .bottomHalf:
             newFrame = CGRect(
                 x: screenFrame.minX,
-                y: screenFrame.minY + screenFrame.height / 2,
+                y: screenFrame.minY,
                 width: screenFrame.width,
                 height: screenFrame.height / 2
             )
@@ -87,7 +88,9 @@ class WindowController {
             }
         }
 
-        setWindowFrame(window, to: newFrame)
+        // Convert NSScreen coordinates back to AX coordinates
+        let axFrame = convertNSScreenFrameToAX(newFrame)
+        setWindowFrame(window, to: axFrame)
     }
 
     private func getActiveWindow(for app: NSRunningApplication) -> AXUIElement? {
@@ -130,5 +133,100 @@ class WindowController {
             AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, positionValue)
             AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
         }
+    }
+
+    private func logToFile(_ message: String) {
+        let logPath = NSHomeDirectory() + "/baker_debug.log"
+        let timestamp = Date()
+        let logMessage = "[\(timestamp)] \(message)\n"
+        if let data = logMessage.data(using: .utf8) {
+            if FileManager.default.fileExists(atPath: logPath) {
+                if let fileHandle = FileHandle(forWritingAtPath: logPath) {
+                    fileHandle.seekToEndOfFile()
+                    fileHandle.write(data)
+                    fileHandle.closeFile()
+                }
+            } else {
+                try? data.write(to: URL(fileURLWithPath: logPath))
+            }
+        }
+    }
+
+    private func getMaxScreenY() -> CGFloat {
+        var maxY: CGFloat = 0
+        for screen in NSScreen.screens {
+            let screenMaxY = screen.frame.origin.y + screen.frame.height
+            maxY = max(maxY, screenMaxY)
+        }
+        return maxY
+    }
+
+    private func convertAXFrameToNSScreen(_ axFrame: CGRect) -> CGRect {
+        // Get the height of the tallest screen configuration
+        // NSScreen uses bottom-left origin, AX uses top-left origin
+        let maxY = getMaxScreenY()
+
+        // Convert from AX coordinates (top-left origin) to NSScreen coordinates (bottom-left origin)
+        let nsY = maxY - axFrame.origin.y - axFrame.height
+
+        return CGRect(x: axFrame.origin.x, y: nsY, width: axFrame.width, height: axFrame.height)
+    }
+
+    private func convertNSScreenFrameToAX(_ nsFrame: CGRect) -> CGRect {
+        // Convert from NSScreen coordinates (bottom-left origin) to AX coordinates (top-left origin)
+        let maxY = getMaxScreenY()
+        let axY = maxY - nsFrame.origin.y - nsFrame.height
+
+        return CGRect(x: nsFrame.origin.x, y: axY, width: nsFrame.width, height: nsFrame.height)
+    }
+
+    private func getScreenForWindow(_ window: AXUIElement) -> NSScreen? {
+        guard let axFrame = getCurrentFrame(for: window) else {
+            logToFile("⚠️ Could not get window frame, using main screen")
+            return NSScreen.main
+        }
+
+        // Convert AX coordinates to NSScreen coordinates
+        let windowFrame = convertAXFrameToNSScreen(axFrame)
+
+        logToFile("🪟 Window frame (AX coords): \(axFrame)")
+        logToFile("🪟 Window frame (NS coords): \(windowFrame)")
+        logToFile("🖥️  Available screens: \(NSScreen.screens.count)")
+
+        // Find which screen contains the window's center point
+        for (index, screen) in NSScreen.screens.enumerated() {
+            logToFile("  Screen \(index): frame=\(screen.frame)")
+
+            let windowCenter = CGPoint(x: windowFrame.midX, y: windowFrame.midY)
+
+            if screen.frame.contains(windowCenter) {
+                logToFile("✅ Using screen \(index) (center: \(windowCenter))")
+                return screen
+            }
+        }
+
+        // If still not found, find the screen with the most overlap
+        logToFile("⚠️ No screen contains window center, checking for overlap...")
+        var bestScreen: NSScreen?
+        var maxOverlap: CGFloat = 0
+
+        for (index, screen) in NSScreen.screens.enumerated() {
+            let intersection = windowFrame.intersection(screen.frame)
+            let overlap = intersection.width * intersection.height
+            logToFile("  Screen \(index) overlap: \(overlap)")
+            if overlap > maxOverlap {
+                maxOverlap = overlap
+                bestScreen = screen
+            }
+        }
+
+        if let screen = bestScreen, maxOverlap > 0 {
+            logToFile("✅ Using screen with most overlap: \(maxOverlap)")
+            return screen
+        }
+
+        // Final fallback to main screen
+        logToFile("⚠️ Using main screen as final fallback")
+        return NSScreen.main
     }
 }
