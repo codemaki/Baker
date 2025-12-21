@@ -15,6 +15,13 @@ class WindowController {
     private var previousFrame: CGRect?
 
     func moveWindow(to position: WindowPosition) {
+        // Check for accessibility permissions first
+        if !AXIsProcessTrusted() {
+            print("⚠️ Accessibility permissions not granted")
+            showAccessibilityWarning()
+            return
+        }
+
         guard let app = NSWorkspace.shared.frontmostApplication,
               let window = getActiveWindow(for: app) else {
             print("Failed to get active window")
@@ -178,6 +185,21 @@ class WindowController {
         let axY = maxY - nsFrame.origin.y - nsFrame.height
 
         return CGRect(x: nsFrame.origin.x, y: axY, width: nsFrame.width, height: nsFrame.height)
+    }
+
+    private func showAccessibilityWarning() {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "접근성 권한이 필요합니다"
+            alert.informativeText = "Baker가 창을 제어하려면 접근성 권한이 필요합니다.\n\n시스템 설정 > 개인정보 보호 및 보안 > 접근성에서 Baker를 허용한 후 앱을 재시작해주세요."
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "시스템 설정 열기")
+            alert.addButton(withTitle: "취소")
+
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+            }
+        }
     }
 
     private func getScreenForWindow(_ window: AXUIElement) -> NSScreen? {

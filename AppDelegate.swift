@@ -7,17 +7,65 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
     private let windowController = WindowController()
+    private var permissionCheckTimer: Timer?
+    private var hasAccessibilityPermission = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Check for accessibility permissions
-        if !checkAccessibilityPermissions() {
+        hasAccessibilityPermission = checkAccessibilityPermissions()
+        if !hasAccessibilityPermission {
             showAccessibilityAlert()
         }
 
         setupMenuBar()
         registerHotkeys()
 
+        // Start monitoring permission status
+        startPermissionMonitoring()
+
         print("Baker app started")
+    }
+
+    private func startPermissionMonitoring() {
+        // Check permission status every 5 seconds
+        permissionCheckTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+
+            let currentPermission = AXIsProcessTrusted()
+
+            // If permission was just granted
+            if !self.hasAccessibilityPermission && currentPermission {
+                self.hasAccessibilityPermission = true
+                self.showPermissionGrantedNotification()
+            }
+            // If permission was revoked
+            else if self.hasAccessibilityPermission && !currentPermission {
+                self.hasAccessibilityPermission = false
+                print("⚠️ Accessibility permission was revoked")
+            }
+        }
+    }
+
+    private func showPermissionGrantedNotification() {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "접근성 권한이 부여되었습니다"
+            alert.informativeText = "Baker가 정상적으로 작동하려면 앱을 재시작해야 합니다."
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "지금 재시작")
+            alert.addButton(withTitle: "나중에")
+
+            if alert.runModal() == .alertFirstButtonReturn {
+                // Restart the app
+                let url = URL(fileURLWithPath: Bundle.main.resourcePath!)
+                let path = url.deletingLastPathComponent().deletingLastPathComponent().absoluteString
+                let task = Process()
+                task.launchPath = "/usr/bin/open"
+                task.arguments = [path]
+                task.launch()
+                NSApplication.shared.terminate(nil)
+            }
+        }
     }
 
     private func checkAccessibilityPermissions() -> Bool {
@@ -221,5 +269,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func quit() {
         NSApplication.shared.terminate(nil)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        permissionCheckTimer?.invalidate()
+        permissionCheckTimer = nil
     }
 }
