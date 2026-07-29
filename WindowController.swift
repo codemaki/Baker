@@ -3,7 +3,7 @@ import ApplicationServices
 
 class WindowController {
 
-    enum WindowPosition {
+    enum WindowPosition: Equatable {
         case leftHalf
         case rightHalf
         case topHalf
@@ -12,7 +12,23 @@ class WindowController {
         case restore
     }
 
-    private var previousFrame: CGRect?
+    /// Wraps an AXUIElement so it can be used as a Dictionary key (AXUIElement
+    /// is a CFType, not natively Hashable).
+    private struct WindowKey: Hashable {
+        let element: AXUIElement
+
+        static func == (lhs: WindowKey, rhs: WindowKey) -> Bool {
+            CFEqual(lhs.element, rhs.element)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(CFHash(element))
+        }
+    }
+
+    // Keyed per-window so restoring one window's frame can't clobber another
+    // app's window with a stale saved frame.
+    private var previousFrames: [WindowKey: CGRect] = [:]
 
     func moveWindow(to position: WindowPosition) {
         // Check for accessibility permissions first
@@ -35,7 +51,14 @@ class WindowController {
         }
 
         let screenFrame = screen.visibleFrame
+        let windowKey = WindowKey(element: window)
         var newFrame: CGRect
+
+        // Remember the frame before repositioning so "restore" can undo
+        // whichever operation (half/maximize) was last applied to THIS window.
+        if position != .restore, let currentFrame = getCurrentFrame(for: window) {
+            previousFrames[windowKey] = currentFrame
+        }
 
         switch position {
         case .leftHalf:
@@ -71,17 +94,13 @@ class WindowController {
             )
 
         case .maximize:
-            // Save current frame before maximizing
-            if let currentFrame = getCurrentFrame(for: window) {
-                previousFrame = currentFrame
-            }
             newFrame = screenFrame
 
         case .restore:
             // Restore to previous frame if available
-            if let saved = previousFrame {
+            if let saved = previousFrames[windowKey] {
                 newFrame = saved
-                previousFrame = nil
+                previousFrames.removeValue(forKey: windowKey)
             } else {
                 // Default to center with 70% size
                 let width = screenFrame.width * 0.7
@@ -142,47 +161,66 @@ class WindowController {
         }
     }
 
+    // Rotate the debug log once it crosses this size so it can't grow unbounded.
+    private let maxLogFileSize: UInt64 = 1_000_000
+
+    // Standard per-app log location (~/Library/Logs/Baker/) instead of dumping
+    // a dotfile-adjacent file straight into the home directory.
+    private func logFileURL() -> URL? {
+        guard let logsDir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Logs", isDirectory: true)
+            .appendingPathComponent("Baker", isDirectory: true) else {
+            return nil
+        }
+        try? FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        return logsDir.appendingPathComponent("baker_debug.log")
+    }
+
     private func logToFile(_ message: String) {
-        let logPath = NSHomeDirectory() + "/baker_debug.log"
+        guard let logURL = logFileURL() else { return }
+        let logPath = logURL.path
         let timestamp = Date()
         let logMessage = "[\(timestamp)] \(message)\n"
-        if let data = logMessage.data(using: .utf8) {
-            if FileManager.default.fileExists(atPath: logPath) {
-                if let fileHandle = FileHandle(forWritingAtPath: logPath) {
-                    fileHandle.seekToEndOfFile()
-                    fileHandle.write(data)
-                    fileHandle.closeFile()
-                }
-            } else {
-                try? data.write(to: URL(fileURLWithPath: logPath))
-            }
+        guard let data = logMessage.data(using: .utf8) else { return }
+
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: logPath),
+           let size = attrs[.size] as? UInt64,
+           size > maxLogFileSize {
+            try? FileManager.default.removeItem(atPath: logPath)
+        }
+
+        if let fileHandle = FileHandle(forWritingAtPath: logPath) {
+            fileHandle.seekToEndOfFile()
+            fileHandle.write(data)
+            fileHandle.closeFile()
+        } else {
+            try? data.write(to: logURL)
         }
     }
 
-    private func getMaxScreenY() -> CGFloat {
-        var maxY: CGFloat = 0
-        for screen in NSScreen.screens {
-            let screenMaxY = screen.frame.origin.y + screen.frame.height
-            maxY = max(maxY, screenMaxY)
-        }
-        return maxY
+    /// AX's global coordinate origin (0, 0) is the top-left corner of the
+    /// primary display (the one with the menu bar) — not the topmost edge
+    /// across all displays. `NSScreen.screens.first` is guaranteed to be that
+    /// primary display (frame.origin == .zero), so its height is the correct
+    /// anchor for AX <-> NSScreen conversion, even when a secondary display is
+    /// taller or positioned above the primary one.
+    private func getPrimaryScreenHeight() -> CGFloat {
+        return NSScreen.screens.first?.frame.height ?? 0
     }
 
     private func convertAXFrameToNSScreen(_ axFrame: CGRect) -> CGRect {
-        // Get the height of the tallest screen configuration
-        // NSScreen uses bottom-left origin, AX uses top-left origin
-        let maxY = getMaxScreenY()
+        let primaryHeight = getPrimaryScreenHeight()
 
         // Convert from AX coordinates (top-left origin) to NSScreen coordinates (bottom-left origin)
-        let nsY = maxY - axFrame.origin.y - axFrame.height
+        let nsY = primaryHeight - axFrame.origin.y - axFrame.height
 
         return CGRect(x: axFrame.origin.x, y: nsY, width: axFrame.width, height: axFrame.height)
     }
 
     private func convertNSScreenFrameToAX(_ nsFrame: CGRect) -> CGRect {
         // Convert from NSScreen coordinates (bottom-left origin) to AX coordinates (top-left origin)
-        let maxY = getMaxScreenY()
-        let axY = maxY - nsFrame.origin.y - nsFrame.height
+        let primaryHeight = getPrimaryScreenHeight()
+        let axY = primaryHeight - nsFrame.origin.y - nsFrame.height
 
         return CGRect(x: nsFrame.origin.x, y: axY, width: nsFrame.width, height: nsFrame.height)
     }

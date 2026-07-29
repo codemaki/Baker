@@ -51,7 +51,7 @@ cp -r build/Baker.app /Applications/
 
 ## 시스템 요구사항
 
-- macOS 11.0 (Big Sur) 이상
+- macOS 13.0 (Ventura) 이상 (로그인 항목 자동 실행에 `SMAppService` 사용)
 - Xcode Command Line Tools (Swift 컴파일러)
 
 ## 문제 해결

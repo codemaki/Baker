@@ -44,7 +44,8 @@ class HotkeyManager {
         InstallEventHandler(GetApplicationEventTarget(), callback, 1, &eventType, nil, &eventHandler)
     }
 
-    func registerHotkey(keyCode: UInt32, modifiers: UInt32, id: UInt32, handler: @escaping HotkeyHandler) {
+    @discardableResult
+    func registerHotkey(keyCode: UInt32, modifiers: UInt32, id: UInt32, handler: @escaping HotkeyHandler) -> Bool {
         let hotkeyID = EventHotKeyID(signature: OSType(0x5743544C), id: id) // 'WCTL'
         var hotkeyRef: EventHotKeyRef?
 
@@ -58,8 +59,10 @@ class HotkeyManager {
         if status == noErr {
             hotkeys[id] = handler
             print("Registered hotkey: \(keyCode) with modifiers: \(modifiers)")
+            return true
         } else {
             print("Failed to register hotkey: \(status)")
+            return false
         }
     }
 

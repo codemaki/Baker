@@ -43,6 +43,12 @@ if [ -f "AppIcon.icns" ]; then
     echo "✓ Copied app icon"
 fi
 
+# Copy menu bar bonfire icon frames
+if [ -d "Resources/BonfireIcon" ]; then
+    cp Resources/BonfireIcon/*.png "$RESOURCES/"
+    echo "✓ Copied menu bar icon frames"
+fi
+
 echo "Build successful!"
 echo "App bundle created at: $APP_BUNDLE"
 echo ""

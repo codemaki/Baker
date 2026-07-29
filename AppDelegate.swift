@@ -10,6 +10,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionCheckTimer: Timer?
     private var hasAccessibilityPermission = false
 
+    private var bonfireFrames: [NSImage] = []
+    private var bonfireFrameIndex = 0
+    private var bonfireAnimationTimer: Timer?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Check for accessibility permissions
         hasAccessibilityPermission = checkAccessibilityPermissions()
@@ -89,10 +93,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
+        bonfireFrames = (0...4).compactMap { loadBonfireFrame(index: $0) }
+
         if let button = statusItem?.button {
-            button.title = "🧁"
+            button.image = bonfireFrames.first
             button.toolTip = "Baker"
         }
+
+        startBonfireAnimation()
 
         let menu = NSMenu()
 
@@ -117,145 +125,166 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem?.menu = menu
     }
 
+    // Menu bar icon target size in points; frames are supplied as 1x/2x pixel
+    // art and scaled to this regardless of their native pixel dimensions.
+    private static let bonfireIconSize = NSSize(width: 18, height: 18)
+
+    private func loadBonfireFrame(index: Int) -> NSImage? {
+        guard let url1x = Bundle.main.url(forResource: "bonfire_\(index)", withExtension: "png"),
+              let url2x = Bundle.main.url(forResource: "bonfire_\(index)@2x", withExtension: "png"),
+              let data1x = try? Data(contentsOf: url1x),
+              let data2x = try? Data(contentsOf: url2x),
+              let rep1x = NSBitmapImageRep(data: data1x),
+              let rep2x = NSBitmapImageRep(data: data2x) else {
+            return nil
+        }
+
+        rep1x.size = Self.bonfireIconSize
+        rep2x.size = Self.bonfireIconSize
+
+        let image = NSImage(size: Self.bonfireIconSize)
+        image.addRepresentation(rep1x)
+        image.addRepresentation(rep2x)
+        image.isTemplate = true // adapts to light/dark menu bar automatically
+        return image
+    }
+
+    private func startBonfireAnimation() {
+        guard !bonfireFrames.isEmpty else { return }
+
+        bonfireAnimationTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            guard let self = self, let button = self.statusItem?.button else { return }
+            self.bonfireFrameIndex = (self.bonfireFrameIndex + 1) % self.bonfireFrames.count
+            button.image = self.bonfireFrames[self.bonfireFrameIndex]
+        }
+    }
+
     private func registerHotkeys() {
         // Ctrl + Shift modifiers
         let modifiers = UInt32(controlKey) | UInt32(shiftKey)
         let hotkeyManager = HotkeyManager.shared
+        var failedShortcuts: [String] = []
 
         // Left Half: Ctrl+Shift+H
-        hotkeyManager.registerHotkey(
+        let leftHalfOK = hotkeyManager.registerHotkey(
             keyCode: HotkeyManager.kVK_H,
             modifiers: modifiers,
-            id: 1
-        ) { [weak self] in
-            print("Left Half hotkey pressed")
-            self?.windowController.moveWindow(to: .leftHalf)
+            id: 1,
+            handler: { [weak self] in
+                print("Left Half hotkey pressed")
+                self?.windowController.moveWindow(to: .leftHalf)
+            }
+        )
+        if !leftHalfOK {
+            failedShortcuts.append("⌃⇧H (왼쪽 절반)")
         }
 
         // Right Half: Ctrl+Shift+L
-        hotkeyManager.registerHotkey(
+        let rightHalfOK = hotkeyManager.registerHotkey(
             keyCode: HotkeyManager.kVK_L,
             modifiers: modifiers,
-            id: 2
-        ) { [weak self] in
-            print("Right Half hotkey pressed")
-            self?.windowController.moveWindow(to: .rightHalf)
+            id: 2,
+            handler: { [weak self] in
+                print("Right Half hotkey pressed")
+                self?.windowController.moveWindow(to: .rightHalf)
+            }
+        )
+        if !rightHalfOK {
+            failedShortcuts.append("⌃⇧L (오른쪽 절반)")
         }
 
         // Top Half: Ctrl+Shift+K
-        hotkeyManager.registerHotkey(
+        let topHalfOK = hotkeyManager.registerHotkey(
             keyCode: HotkeyManager.kVK_K,
             modifiers: modifiers,
-            id: 3
-        ) { [weak self] in
-            print("Top Half hotkey pressed")
-            self?.windowController.moveWindow(to: .topHalf)
+            id: 3,
+            handler: { [weak self] in
+                print("Top Half hotkey pressed")
+                self?.windowController.moveWindow(to: .topHalf)
+            }
+        )
+        if !topHalfOK {
+            failedShortcuts.append("⌃⇧K (위쪽 절반)")
         }
 
         // Bottom Half: Ctrl+Shift+J
-        hotkeyManager.registerHotkey(
+        let bottomHalfOK = hotkeyManager.registerHotkey(
             keyCode: HotkeyManager.kVK_J,
             modifiers: modifiers,
-            id: 4
-        ) { [weak self] in
-            print("Bottom Half hotkey pressed")
-            self?.windowController.moveWindow(to: .bottomHalf)
+            id: 4,
+            handler: { [weak self] in
+                print("Bottom Half hotkey pressed")
+                self?.windowController.moveWindow(to: .bottomHalf)
+            }
+        )
+        if !bottomHalfOK {
+            failedShortcuts.append("⌃⇧J (아래쪽 절반)")
         }
 
         // Maximize: Ctrl+Shift+Return
-        hotkeyManager.registerHotkey(
+        let maximizeOK = hotkeyManager.registerHotkey(
             keyCode: HotkeyManager.kVK_Return,
             modifiers: modifiers,
-            id: 5
-        ) { [weak self] in
-            print("Maximize hotkey pressed")
-            self?.windowController.moveWindow(to: .maximize)
+            id: 5,
+            handler: { [weak self] in
+                print("Maximize hotkey pressed")
+                self?.windowController.moveWindow(to: .maximize)
+            }
+        )
+        if !maximizeOK {
+            failedShortcuts.append("⌃⇧↩ (최대화)")
         }
 
         // Restore: Ctrl+Shift+Delete
-        hotkeyManager.registerHotkey(
+        let restoreOK = hotkeyManager.registerHotkey(
             keyCode: HotkeyManager.kVK_Delete,
             modifiers: modifiers,
-            id: 6
-        ) { [weak self] in
-            print("Restore hotkey pressed")
-            self?.windowController.moveWindow(to: .restore)
+            id: 6,
+            handler: { [weak self] in
+                print("Restore hotkey pressed")
+                self?.windowController.moveWindow(to: .restore)
+            }
+        )
+        if !restoreOK {
+            failedShortcuts.append("⌃⇧⌫ (복원)")
+        }
+
+        if !failedShortcuts.isEmpty {
+            showHotkeyRegistrationFailure(failedShortcuts)
+        }
+    }
+
+    private func showHotkeyRegistrationFailure(_ shortcuts: [String]) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "일부 단축키를 등록하지 못했습니다"
+            alert.informativeText = "다음 단축키가 다른 앱에서 이미 사용 중일 수 있습니다:\n\n" + shortcuts.joined(separator: "\n")
+            alert.alertStyle = .warning
+            alert.addButton(withTitle: "확인")
+            alert.runModal()
         }
     }
 
     // MARK: - Auto Launch Management
 
     private func isAutoLaunchEnabled() -> Bool {
-        // Check if app is in login items using AppleScript
-        let script = """
-        tell application "System Events"
-            get the name of every login item
-        end tell
-        """
-
-        var error: NSDictionary?
-        if let scriptObject = NSAppleScript(source: script) {
-            let output = scriptObject.executeAndReturnError(&error)
-            if error == nil {
-                let items = output.stringValue ?? ""
-                return items.contains("Baker")
-            }
-        }
-        return false
+        return SMAppService.mainApp.status == .enabled
     }
 
     @objc private func toggleAutoLaunch(_ sender: NSMenuItem) {
-        if sender.state == .on {
-            // Disable auto-launch
-            if disableAutoLaunch() {
+        do {
+            if sender.state == .on {
+                try SMAppService.mainApp.unregister()
                 sender.state = .off
                 print("Auto-launch disabled")
             } else {
-                showError("자동 실행을 해제하는데 실패했습니다.")
-            }
-        } else {
-            // Enable auto-launch
-            if enableAutoLaunch() {
+                try SMAppService.mainApp.register()
                 sender.state = .on
                 print("Auto-launch enabled")
-            } else {
-                showError("자동 실행을 설정하는데 실패했습니다.")
             }
+        } catch {
+            showError("자동 실행 설정을 변경하는데 실패했습니다: \(error.localizedDescription)")
         }
-    }
-
-    private func enableAutoLaunch() -> Bool {
-        let appPath = Bundle.main.bundlePath
-        let script = """
-        tell application "System Events"
-            make login item at end with properties {path:"\(appPath)", hidden:false}
-        end tell
-        """
-
-        return executeAppleScript(script)
-    }
-
-    private func disableAutoLaunch() -> Bool {
-        let script = """
-        tell application "System Events"
-            delete login item "Baker"
-        end tell
-        """
-
-        return executeAppleScript(script)
-    }
-
-    private func executeAppleScript(_ script: String) -> Bool {
-        var error: NSDictionary?
-        if let scriptObject = NSAppleScript(source: script) {
-            scriptObject.executeAndReturnError(&error)
-            if let error = error {
-                print("AppleScript error: \(error)")
-                return false
-            }
-            return true
-        }
-        return false
     }
 
     private func showError(_ message: String) {
@@ -274,5 +303,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         permissionCheckTimer?.invalidate()
         permissionCheckTimer = nil
+        bonfireAnimationTimer?.invalidate()
+        bonfireAnimationTimer = nil
     }
 }
