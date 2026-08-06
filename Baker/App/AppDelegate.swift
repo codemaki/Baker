@@ -3,6 +3,8 @@ import ApplicationServices
 import Carbon
 import ServiceManagement
 
+// @MainActor: AppKit 콜백/타이머 등 모든 사용이 이미 메인 스레드 — 새 기능(@MainActor 서비스) 호출을 위해 명시.
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
@@ -14,6 +16,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var bonfireFrameIndex = 0
     private var bonfireAnimationTimer: Timer?
 
+    // MARK: Jira 캡처 기능 (Features/JiraCapture)
+    private var captureCoordinator: CaptureCoordinator?
+    private var captureHotkeyManager: CaptureHotkeyManaging?
+    private var permissionsWindowController: PermissionsWindowController?
+    private var settingsWindowController: SettingsWindowController?
+
+    // 메뉴를 열 때마다 시스템 상태와 동기화하기 위한 참조 (설정 탭에서도 변경 가능).
+    private var autoLaunchMenuItem: NSMenuItem?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Check for accessibility permissions
         hasAccessibilityPermission = checkAccessibilityPermissions()
@@ -21,6 +32,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             showAccessibilityAlert()
         }
 
+        setupJiraCapture()
         setupMenuBar()
         registerHotkeys()
 
@@ -28,6 +40,55 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         startPermissionMonitoring()
 
         print("Baker app started")
+    }
+
+    // MARK: - Jira 캡처 기능 조립
+    /// 캡처 → OCR → 이슈 키 추출 → URL 열기 플로우의 의존성 그래프를 조립한다.
+    /// (JiraJump 앱 진입점에서 이식 — 싱글톤 대신 명시적 주입.)
+    private func setupJiraCapture() {
+        let notificationService = NotificationService()
+        let settings = AppSettings()
+        let permissionsService = PermissionsService()
+        let permissionsWindowController = PermissionsWindowController(service: permissionsService)
+        self.permissionsWindowController = permissionsWindowController
+
+        self.settingsWindowController = SettingsWindowController(
+            loginItemService: LoginItemService(),
+            permissionsService: permissionsService
+        )
+
+        let coordinator = CaptureCoordinator(
+            captureService: ScreenCaptureKitService(),
+            ocrService: VisionTextRecognitionService(),
+            issueKeyExtractor: IssueKeyExtractor(),
+            urlBuilder: URLBuilder(),
+            notificationService: notificationService,
+            settings: settings,
+            permissionsService: permissionsService,
+            onPermissionMissing: { [permissionsWindowController] in
+                permissionsWindowController.show()
+            }
+        )
+        self.captureCoordinator = coordinator
+
+        let hotkeyManager: CaptureHotkeyManaging = CaptureHotkeyManager()
+        hotkeyManager.register {
+            coordinator.start()
+        }
+        self.captureHotkeyManager = hotkeyManager
+
+        // 첫 실행에서 한 번 시스템 권한 프롬프트가 뜬다 (이후엔 캐시된 결정 사용).
+        Task { await notificationService.requestAuthorization() }
+
+        // 화면 기록 권한 자동 안내: preflight만 호출(실제 TCC 프롬프트는 띄우지 않음).
+        // 권한이 없으면 우리 안내 윈도우를 노출. 매 실행마다 검사 — 사용자가 권한을 회수해도 다음 실행에서 안내.
+        if !permissionsService.hasScreenCapturePermission {
+            Task { @MainActor [permissionsWindowController] in
+                // 앱 초기화가 끝나도록 잠깐 대기.
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                permissionsWindowController.show()
+            }
+        }
     }
 
     private func startPermissionMonitoring() {
@@ -114,15 +175,41 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "  ⌃⇧⌫ : 복원", action: nil, keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
 
+        // Jira 캡처 (핫키는 설정에서 변경 가능하므로 정적 단축키 표기는 생략)
+        menu.addItem(NSMenuItem(title: "Jira 캡처 시작", action: #selector(startJiraCapture), keyEquivalent: ""))
+        menu.addItem(NSMenuItem.separator())
+
         // Auto-launch toggle
         let autoLaunchItem = NSMenuItem(title: "로그인 시 자동 실행", action: #selector(toggleAutoLaunch), keyEquivalent: "")
         autoLaunchItem.state = isAutoLaunchEnabled() ? .on : .off
         menu.addItem(autoLaunchItem)
+        self.autoLaunchMenuItem = autoLaunchItem
+
+        menu.addItem(NSMenuItem.separator())
+        menu.addItem(NSMenuItem(title: "설정...", action: #selector(openSettings), keyEquivalent: ","))
+        menu.addItem(NSMenuItem(title: "권한 설정...", action: #selector(openPermissions), keyEquivalent: ""))
 
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "종료", action: #selector(quit), keyEquivalent: "q"))
 
+        // 메뉴를 열 때 자동 실행 체크 상태를 시스템 상태와 동기화 (설정 탭에서 바꿀 수 있으므로).
+        menu.delegate = self
+
         statusItem?.menu = menu
+    }
+
+    // MARK: - Jira 캡처 / 설정 메뉴 액션
+
+    @objc private func startJiraCapture() {
+        captureCoordinator?.start()
+    }
+
+    @objc private func openSettings() {
+        settingsWindowController?.show()
+    }
+
+    @objc private func openPermissions() {
+        permissionsWindowController?.show()
     }
 
     // Menu bar icon target size in points; frames are supplied as 1x/2x pixel
@@ -305,5 +392,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         permissionCheckTimer = nil
         bonfireAnimationTimer?.invalidate()
         bonfireAnimationTimer = nil
+    }
+}
+
+// MARK: - NSMenuDelegate
+extension AppDelegate: NSMenuDelegate {
+
+    func menuWillOpen(_ menu: NSMenu) {
+        // 자동 실행 상태는 설정 탭에서도 변경될 수 있으므로 열 때마다 재조회.
+        autoLaunchMenuItem?.state = isAutoLaunchEnabled() ? .on : .off
     }
 }
