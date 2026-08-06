@@ -17,7 +17,9 @@
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>14.0</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Baker가 선택한 영역을 캡처하여 Jira 이슈 키를 인식합니다.</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

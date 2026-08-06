@@ -1,59 +1,55 @@
 #!/bin/bash
 
 # Build script for Baker app
+#
+# xcodegen으로 Xcode 프로젝트를 생성한 뒤 xcodebuild(Release)로 빌드하고,
+# 산출물을 기존과 동일한 build/Baker.app 경로로 복사한다.
+# (설치/업데이트 방법은 README 참고 — 이전과 동일)
+
+set -e
 
 APP_NAME="Baker"
 BUILD_DIR="build"
-APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
-CONTENTS="$APP_BUNDLE/Contents"
-MACOS="$CONTENTS/MacOS"
-RESOURCES="$CONTENTS/Resources"
+DERIVED_DIR="DerivedData"
 
-echo "Building $APP_NAME..."
+# xcode-select가 Command Line Tools를 가리키면 xcodebuild를 쓸 수 없으므로
+# Xcode.app을 명시적으로 지정 (sudo xcode-select 불필요).
+if ! xcodebuild -version >/dev/null 2>&1; then
+    if [ -d "/Applications/Xcode.app" ]; then
+        export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+    else
+        echo "Error: Xcode가 필요합니다. App Store에서 Xcode를 설치하세요."
+        exit 1
+    fi
+fi
 
-# Clean previous build
-rm -rf "$BUILD_DIR"
-
-# Create app bundle structure
-mkdir -p "$MACOS"
-mkdir -p "$RESOURCES"
-
-# Compile Swift files
-echo "Compiling Swift files..."
-swiftc -o "$MACOS/$APP_NAME" \
-    main.swift \
-    AppDelegate.swift \
-    WindowController.swift \
-    HotkeyManager.swift \
-    -framework Cocoa \
-    -framework Carbon \
-    -framework ApplicationServices
-
-if [ $? -ne 0 ]; then
-    echo "Build failed!"
+if ! command -v xcodegen >/dev/null 2>&1; then
+    echo "Error: xcodegen이 필요합니다. 설치: brew install xcodegen"
     exit 1
 fi
 
-# Copy Info.plist
-cp Info.plist "$CONTENTS/"
+echo "Generating Xcode project..."
+xcodegen generate
 
-# Copy app icon
-if [ -f "AppIcon.icns" ]; then
-    cp AppIcon.icns "$RESOURCES/"
-    echo "✓ Copied app icon"
-fi
+echo "Building $APP_NAME (Release)..."
+xcodebuild \
+    -project "$APP_NAME.xcodeproj" \
+    -scheme "$APP_NAME" \
+    -configuration Release \
+    -derivedDataPath "$DERIVED_DIR" \
+    -quiet \
+    build
 
-# Copy menu bar bonfire icon frames
-if [ -d "Resources/BonfireIcon" ]; then
-    cp Resources/BonfireIcon/*.png "$RESOURCES/"
-    echo "✓ Copied menu bar icon frames"
-fi
+# Copy product to the same location as before
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR"
+cp -R "$DERIVED_DIR/Build/Products/Release/$APP_NAME.app" "$BUILD_DIR/"
 
 echo "Build successful!"
-echo "App bundle created at: $APP_BUNDLE"
+echo "App bundle created at: $BUILD_DIR/$APP_NAME.app"
 echo ""
 echo "To run the app:"
-echo "  open $APP_BUNDLE"
+echo "  open $BUILD_DIR/$APP_NAME.app"
 echo ""
 echo "To install to Applications folder:"
-echo "  cp -r $APP_BUNDLE /Applications/"
+echo "  cp -r $BUILD_DIR/$APP_NAME.app /Applications/"

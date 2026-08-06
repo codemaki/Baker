@@ -1,0 +1,73 @@
+# Baker - xcodegen 프로젝트 정의
+# 이 파일이 Xcode 프로젝트의 단일 소스. .xcodeproj는 자동 생성물이며 git에서는 무시.
+#
+# 파일/폴더 추가는 Baker/ 디렉터리에 두면 자동 인식.
+# 의존성/빌드 설정 변경은 이 파일 수정 후 `xcodegen generate` (build.sh가 자동 수행).
+
+name: Baker
+
+options:
+  bundleIdPrefix: com.baker
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+configs:
+  Debug: debug
+  Release: release
+
+# Jira 캡처 기능의 글로벌 핫키 등록/변경 UI는 KeyboardShortcuts 라이브러리 사용.
+# (창 제어 단축키는 기존 Carbon 기반 HotkeyManager 그대로 유지.)
+packages:
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    from: "2.0.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    # 로컬 개발용 ad-hoc 서명. 팀 ID 없이 빌드/실행 가능.
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+
+targets:
+  Baker:
+    type: application
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Baker
+    dependencies:
+      - package: KeyboardShortcuts
+    settings:
+      base:
+        PRODUCT_NAME: Baker
+        PRODUCT_BUNDLE_IDENTIFIER: com.baker.app
+        # 기존 수기 관리 Info.plist를 그대로 사용 (아이콘/LSUIElement 등 유지).
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        # bonfire_N.png / @2x.png를 tiff로 합치지 않고 그대로 번들에 복사.
+        # (AppDelegate가 png 파일명을 직접 로드하므로 합치면 아이콘이 깨진다.)
+        COMBINE_HIDPI_IMAGES: NO
+    scheme:
+      testTargets:
+        - BakerTests
+
+  # 순수 로직 테스트 (URLBuilder, IssueKeyExtractor).
+  # 앱을 테스트 호스트로 띄우지 않도록 필요한 소스만 직접 컴파일한다.
+  # (앱은 실행 시 접근성 권한 모달을 띄울 수 있어 test host로 부적합.)
+  BakerTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: BakerTests
+      - path: Baker/Features/JiraCapture/Jira
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.baker.BakerTests
+        GENERATE_INFOPLIST_FILE: YES
