@@ -7,7 +7,10 @@ import Foundation
 ///
 /// 설정값(baseURL, OCR 언어, 캡처 후 동작)은 `AppSettingsReading`을 통해 매 호출마다 최신 값을 읽으므로,
 /// 사용자가 설정 화면에서 변경하면 다음 캡처부터 즉시 반영된다.
+@MainActor
 final class CaptureCoordinator {
+
+    private(set) var isRunning = false
 
     private let captureService: ScreenCaptureServicing
     private let ocrService: TextRecognitionServicing
@@ -40,18 +43,19 @@ final class CaptureCoordinator {
 
     /// 캡처 → OCR → 키 추출 → 액션(열기/복사/둘 다) / 실패 알림을 비동기로 시작한다.
     func start() {
+        guard !isRunning else { return }
         NSLog("[Baker.JiraCapture] capture start")
 
         // 권한 부재 시 캡처 시도 차단 + 권한 안내 윈도우 노출.
         guard permissionsService.hasScreenCapturePermission else {
             NSLog("[Baker.JiraCapture] capture aborted: missing screen recording permission")
-            Task { @MainActor [onPermissionMissing] in
-                onPermissionMissing()
-            }
+            onPermissionMissing()
             return
         }
 
+        isRunning = true
         Task { [self] in
+            defer { isRunning = false }
             do {
                 guard let image = try await captureService.captureInteractive() else {
                     NSLog("[Baker.JiraCapture] capture cancelled by user")
@@ -77,7 +81,7 @@ final class CaptureCoordinator {
                 let issueKey: String
                 if allMatches.count > 1 && settings.showMultiMatchPicker {
                     // 사용자에게 어느 키를 쓸지 물어봄. 취소 시 종료.
-                    guard let chosen = await Self.pickMatch(from: allMatches) else {
+                    guard let chosen = Self.pickMatch(from: allMatches) else {
                         NSLog("[Baker.JiraCapture] multi-match picker cancelled")
                         return
                     }
@@ -93,7 +97,7 @@ final class CaptureCoordinator {
                 NSLog("[Baker.JiraCapture] resolved %@", url.absoluteString)
 
                 let action = settings.postCaptureAction
-                await Self.perform(action: action, url: url)
+                Self.perform(action: action, url: url)
                 await notificationService.notify(
                     title: "Baker",
                     body: Self.successMessage(for: action, issueKey: issueKey)

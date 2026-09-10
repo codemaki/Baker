@@ -35,14 +35,20 @@ final class URLBuilder: URLBuilding {
 
         guard !issueKey.isEmpty else { throw URLBuilderError.emptyIssueKey }
 
-        // 끝 슬래시가 있으면 한 번 떼어내고 단일 슬래시로 join → "//key" 같은 중복 방지.
-        let normalized = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
-
-        let urlString = "\(normalized)/\(issueKey)"
-
-        guard let url = URL(string: urlString), url.scheme != nil, url.host != nil else {
+        guard var components = URLComponents(string: trimmed),
+              let scheme = components.scheme, ["http", "https"].contains(scheme.lowercased()),
+              let host = components.host, !host.isEmpty else {
             throw URLBuilderError.invalidBaseURL
         }
+
+        // Append to the path, preserving any query and fragment from the base URL.
+        var path = components.percentEncodedPath
+        while path.hasSuffix("/") { path.removeLast() }
+        var keyComponent = URLComponents()
+        keyComponent.path = issueKey
+        components.percentEncodedPath = "\(path)/\(keyComponent.percentEncodedPath)"
+
+        guard let url = components.url else { throw URLBuilderError.invalidBaseURL }
         return url
     }
 }

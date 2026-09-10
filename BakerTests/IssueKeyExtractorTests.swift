@@ -65,4 +65,12 @@ final class IssueKeyExtractorTests: XCTestCase {
             ["PROJ-1", "XYZ-5"]
         )
     }
+    func test_allMatches_deduplicatesInFirstAppearanceOrder() {
+        XCTAssertEqual(sut.allMatches(in: "XYZ-2 PROJ-1 XYZ-2 PROJ-1 ABC-3"), ["XYZ-2", "PROJ-1", "ABC-3"])
+    }
+
+    func test_repeatedKeysDoNotCrowdOutOtherPickerChoices() {
+        let text = Array(repeating: "PROJ-1", count: 8).joined(separator: " ") + " PROJ-2"
+        XCTAssertEqual(sut.allMatches(in: text), ["PROJ-1", "PROJ-2"])
+    }
 }

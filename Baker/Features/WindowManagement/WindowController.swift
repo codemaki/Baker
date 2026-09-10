@@ -52,7 +52,6 @@ class WindowController {
 
         let screenFrame = screen.visibleFrame
         let windowKey = WindowKey(element: window)
-        var newFrame: CGRect
 
         // Remember the frame before repositioning so "restore" can undo
         // whichever operation (half/maximize) was last applied to THIS window.
@@ -60,6 +59,27 @@ class WindowController {
             previousFrames[windowKey] = currentFrame
         }
 
+        let savedFrame = position == .restore ? previousFrames.removeValue(forKey: windowKey) : nil
+        let axFrame = Self.targetFrame(
+            for: position,
+            screenFrame: screenFrame,
+            previousAXFrame: savedFrame,
+            primaryScreenHeight: getPrimaryScreenHeight()
+        )
+        setWindowFrame(window, to: axFrame)
+    }
+
+    /// Returns AX coordinates for both calculated layouts and saved window frames.
+    static func targetFrame(
+        for position: WindowPosition,
+        screenFrame: CGRect,
+        previousAXFrame: CGRect?,
+        primaryScreenHeight: CGFloat
+    ) -> CGRect {
+        if position == .restore, let saved = previousAXFrame {
+            return saved
+        }
+        let newFrame: CGRect
         switch position {
         case .leftHalf:
             newFrame = CGRect(
@@ -97,26 +117,24 @@ class WindowController {
             newFrame = screenFrame
 
         case .restore:
-            // Restore to previous frame if available
-            if let saved = previousFrames[windowKey] {
-                newFrame = saved
-                previousFrames.removeValue(forKey: windowKey)
-            } else {
-                // Default to center with 70% size
-                let width = screenFrame.width * 0.7
-                let height = screenFrame.height * 0.7
-                newFrame = CGRect(
-                    x: screenFrame.minX + (screenFrame.width - width) / 2,
-                    y: screenFrame.minY + (screenFrame.height - height) / 2,
-                    width: width,
-                    height: height
-                )
-            }
+            // No saved frame: center at 70% of the available screen size.
+            let width = screenFrame.width * 0.7
+            let height = screenFrame.height * 0.7
+            newFrame = CGRect(
+                x: screenFrame.minX + (screenFrame.width - width) / 2,
+                y: screenFrame.minY + (screenFrame.height - height) / 2,
+                width: width,
+                height: height
+            )
         }
 
         // Convert NSScreen coordinates back to AX coordinates
-        let axFrame = convertNSScreenFrameToAX(newFrame)
-        setWindowFrame(window, to: axFrame)
+        return CGRect(
+            x: newFrame.minX,
+            y: primaryScreenHeight - newFrame.minY - newFrame.height,
+            width: newFrame.width,
+            height: newFrame.height
+        )
     }
 
     private func getActiveWindow(for app: NSRunningApplication) -> AXUIElement? {
@@ -215,14 +233,6 @@ class WindowController {
         let nsY = primaryHeight - axFrame.origin.y - axFrame.height
 
         return CGRect(x: axFrame.origin.x, y: nsY, width: axFrame.width, height: axFrame.height)
-    }
-
-    private func convertNSScreenFrameToAX(_ nsFrame: CGRect) -> CGRect {
-        // Convert from NSScreen coordinates (bottom-left origin) to AX coordinates (top-left origin)
-        let primaryHeight = getPrimaryScreenHeight()
-        let axY = primaryHeight - nsFrame.origin.y - nsFrame.height
-
-        return CGRect(x: nsFrame.origin.x, y: axY, width: nsFrame.width, height: nsFrame.height)
     }
 
     private func showAccessibilityWarning() {

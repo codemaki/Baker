@@ -66,4 +66,33 @@ final class URLBuilderTests: XCTestCase {
             XCTAssertEqual(error as? URLBuilderError, .invalidBaseURL)
         }
     }
+    func test_queryAndFragmentRemainOutsideIssuePath() throws {
+        let url = try sut.issueURL(baseURL: "https://x.com/browse/?foo=bar#section", issueKey: "PROJ-1")
+        XCTAssertEqual(url.path, "/browse/PROJ-1")
+        XCTAssertEqual(url.query, "foo=bar")
+        XCTAssertEqual(url.fragment, "section")
+    }
+
+    func test_removesAllTrailingSlashes() throws {
+        let url = try sut.issueURL(baseURL: "https://x.com/browse///", issueKey: "PROJ-1")
+        XCTAssertEqual(url.absoluteString, "https://x.com/browse/PROJ-1")
+    }
+
+    func test_preservesEncodedBasePath() throws {
+        let url = try sut.issueURL(baseURL: "https://x.com/my%20jira/browse/", issueKey: "PROJ-1")
+        XCTAssertEqual(url.absoluteString, "https://x.com/my%20jira/browse/PROJ-1")
+    }
+
+    func test_preservesEncodedPathSeparators() throws {
+        let url = try sut.issueURL(baseURL: "https://x.com/jira%2Fteam/browse/", issueKey: "PROJ-1")
+        XCTAssertEqual(url.absoluteString, "https://x.com/jira%2Fteam/browse/PROJ-1")
+    }
+
+    func test_rejectsNonWebSchemesAndEmptyHost() {
+        for base in ["file://localhost/browse", "custom://x.com/browse", "https:///browse"] {
+            XCTAssertThrowsError(try sut.issueURL(baseURL: base, issueKey: "PROJ-1")) {
+                XCTAssertEqual($0 as? URLBuilderError, .invalidBaseURL)
+            }
+        }
+    }
 }

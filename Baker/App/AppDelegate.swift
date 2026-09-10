@@ -73,7 +73,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hotkeyManager: CaptureHotkeyManaging = CaptureHotkeyManager()
         hotkeyManager.register {
-            coordinator.start()
+            Task { @MainActor in
+                coordinator.start()
+            }
         }
         self.captureHotkeyManager = hotkeyManager
 
@@ -93,20 +95,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startPermissionMonitoring() {
         // Check permission status every 5 seconds
+        // Created on MainActor, so the timer fires on the main run loop.
         permissionCheckTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
+            MainActor.assumeIsolated {
+                guard let self = self else { return }
 
-            let currentPermission = AXIsProcessTrusted()
+                let currentPermission = AXIsProcessTrusted()
 
-            // If permission was just granted
-            if !self.hasAccessibilityPermission && currentPermission {
-                self.hasAccessibilityPermission = true
-                self.showPermissionGrantedNotification()
-            }
-            // If permission was revoked
-            else if self.hasAccessibilityPermission && !currentPermission {
-                self.hasAccessibilityPermission = false
-                print("⚠️ Accessibility permission was revoked")
+                // If permission was just granted
+                if !self.hasAccessibilityPermission && currentPermission {
+                    self.hasAccessibilityPermission = true
+                    self.showPermissionGrantedNotification()
+                }
+                // If permission was revoked
+                else if self.hasAccessibilityPermission && !currentPermission {
+                    self.hasAccessibilityPermission = false
+                    print("⚠️ Accessibility permission was revoked")
+                }
             }
         }
     }
@@ -239,10 +244,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func startBonfireAnimation() {
         guard !bonfireFrames.isEmpty else { return }
 
+        // Created on MainActor, so the timer fires on the main run loop.
         bonfireAnimationTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
-            guard let self = self, let button = self.statusItem?.button else { return }
-            self.bonfireFrameIndex = (self.bonfireFrameIndex + 1) % self.bonfireFrames.count
-            button.image = self.bonfireFrames[self.bonfireFrameIndex]
+            MainActor.assumeIsolated {
+                guard let self = self, let button = self.statusItem?.button else { return }
+                self.bonfireFrameIndex = (self.bonfireFrameIndex + 1) % self.bonfireFrames.count
+                button.image = self.bonfireFrames[self.bonfireFrameIndex]
+            }
         }
     }
 

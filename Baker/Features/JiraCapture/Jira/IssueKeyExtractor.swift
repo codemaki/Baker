@@ -6,7 +6,7 @@ protocol IssueKeyExtracting {
     /// 첫 번째 매치를 반환. 없으면 nil.
     func firstMatch(in text: String) -> String?
 
-    /// 매치된 모든 키 (등장 순서). Step 8의 다중 매치 선택 UI에서 사용.
+    /// 중복을 제거한 모든 키 (등장 순서). Step 8의 다중 매치 선택 UI에서 사용.
     func allMatches(in text: String) -> [String]
 }
 
@@ -39,8 +39,11 @@ final class IssueKeyExtractor: IssueKeyExtracting {
 
     func allMatches(in text: String) -> [String] {
         let range = NSRange(text.startIndex..., in: text)
+        var seen = Set<String>()
         return regex.matches(in: text, range: range).compactMap {
-            Range($0.range, in: text).map { String(text[$0]) }
+            guard let range = Range($0.range, in: text) else { return nil }
+            let key = String(text[range])
+            return seen.insert(key).inserted ? key : nil
         }
     }
 }
