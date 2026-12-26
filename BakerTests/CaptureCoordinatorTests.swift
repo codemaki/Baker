@@ -91,7 +91,7 @@ final class CaptureCoordinatorTests: XCTestCase {
         var calls = 0
         var prompts = 0
         capture.handler = { calls += 1; return nil }
-        let sut = makeCoordinator(capture: capture, permissions: permissions) { prompts += 1 }
+        let sut = makeCoordinator(capture: capture, permissions: permissions, onPermissionMissing: { prompts += 1 })
         sut.start()
         XCTAssertEqual(prompts, 1)
         XCTAssertEqual(calls, 0)
@@ -100,6 +100,29 @@ final class CaptureCoordinatorTests: XCTestCase {
         sut.start()
         await waitUntil { !sut.isRunning }
         XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func test_missingBaseURLPromptsWithoutCapturing() async {
+        let capture = CaptureStub()
+        var calls = 0
+        var prompts = 0
+        capture.handler = { calls += 1; return nil }
+        let sut = makeCoordinator(
+            capture: capture, settings: SettingsStub(baseURL: ""), onBaseURLMissing: { prompts += 1 }
+        )
+        sut.start()
+        XCTAssertFalse(sut.isRunning)
+        XCTAssertEqual(prompts, 1)
+        XCTAssertEqual(calls, 0)
+    }
+
+    @MainActor
+    func test_ocrLogOmitsRecognizedText() {
+        let message = CaptureCoordinator.ocrLogMessage(for: "secret PROJ-1")
+        XCTAssertFalse(message.contains("secret"))
+        XCTAssertFalse(message.contains("PROJ-1"))
+        XCTAssertTrue(message.contains("13"))
     }
 
     @MainActor
@@ -117,13 +140,16 @@ final class CaptureCoordinatorTests: XCTestCase {
         ocr: OCRStub = OCRStub(),
         notification: NotificationStub = NotificationStub(),
         permissions: PermissionsStub = PermissionsStub(),
+        settings: SettingsStub = SettingsStub(),
+        onBaseURLMissing: @escaping @MainActor () -> Void = {},
         onPermissionMissing: @escaping @MainActor () -> Void = {}
     ) -> CaptureCoordinator {
         CaptureCoordinator(
             captureService: capture, ocrService: ocr,
             issueKeyExtractor: IssueKeyExtractor(), urlBuilder: URLBuilder(),
-            notificationService: notification, settings: SettingsStub(),
-            permissionsService: permissions, onPermissionMissing: onPermissionMissing
+            notificationService: notification, settings: settings,
+            permissionsService: permissions, onPermissionMissing: onPermissionMissing,
+            onBaseURLMissing: onBaseURLMissing
         )
     }
 
@@ -159,7 +185,7 @@ private final class PermissionsStub: PermissionsServicing {
 }
 
 private struct SettingsStub: AppSettingsReading {
-    let baseURL = "https://example.com/browse/"
+    var baseURL = "https://example.com/browse/"
     let ocrLanguages = ["en-US"]
     let postCaptureAction = PostCaptureAction.openURL
     let showMultiMatchPicker = false

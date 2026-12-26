@@ -37,7 +37,8 @@ enum PostCaptureAction: String, CaseIterable, Identifiable {
 enum AppSettingsDefaults {
     /// baseURL은 issueKey 앞까지의 전체 prefix를 사용자가 직접 적는다.
     /// (URLBuilder는 경로 세그먼트를 추가하지 않으며 끝 슬래시만 정규화.)
-    static let baseURL = "https://jira.skbroadband.com/browse/"
+    /// 조직마다 다르므로 기본값은 비워 두고, 캡처 시 비어 있으면 설정을 안내한다.
+    static let baseURL = ""
     static let useEnglish = true
     static let useKorean = false
     static let postCaptureAction: PostCaptureAction = .openURL
@@ -67,9 +68,7 @@ final class AppSettings: AppSettingsReading {
 
     var baseURL: String {
         let stored = defaults.string(forKey: AppSettingsKeys.baseURL) ?? AppSettingsDefaults.baseURL
-        let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 사용자가 빈 문자열로 만들면 기본값으로 보호.
-        return trimmed.isEmpty ? AppSettingsDefaults.baseURL : trimmed
+        return stored.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var ocrLanguages: [String] {
@@ -80,8 +79,9 @@ final class AppSettings: AppSettingsReading {
             ?? AppSettingsDefaults.useKorean
 
         var langs: [String] = []
-        if useEnglish { langs.append("en-US") }
+        // Vision은 첫 언어를 우선하므로 한국어가 앞에 있어야 한글이 섞인 화면을 인식한다.
         if useKorean { langs.append("ko-KR") }
+        if useEnglish { langs.append("en-US") }
         // 둘 다 끈 상태에서 OCR이 빈 결과를 내지 않도록 영어로 폴백.
         return langs.isEmpty ? ["en-US"] : langs
     }

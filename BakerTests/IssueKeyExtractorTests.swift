@@ -4,6 +4,21 @@ final class IssueKeyExtractorTests: XCTestCase {
 
     private let sut = IssueKeyExtractor()
 
+    // MARK: 한글 인접
+
+    func test_한글이_붙은_키_매치() {
+        for text in ["PROJ-123을 확인", "PROJ-123에서", "이슈PROJ-123", "이슈PROJ-123을"] {
+            XCTAssertEqual(sut.firstMatch(in: text), "PROJ-123", text)
+            XCTAssertEqual(sut.allMatches(in: text), ["PROJ-123"], text)
+        }
+    }
+
+    func test_영숫자나_밑줄이_붙은_키_무시() {
+        for text in ["xPROJ-12", "_PROJ-12", "PROJ-12a", "PROJ-12_"] {
+            XCTAssertEqual(sut.allMatches(in: text), [], text)
+        }
+    }
+
     // MARK: firstMatch
 
     func test_firstMatch_정상_매치() {

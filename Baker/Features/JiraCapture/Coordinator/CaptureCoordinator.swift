@@ -20,6 +20,7 @@ final class CaptureCoordinator {
     private let settings: AppSettingsReading
     private let permissionsService: PermissionsServicing
     private let onPermissionMissing: @MainActor () -> Void
+    private let onBaseURLMissing: @MainActor () -> Void
 
     init(
         captureService: ScreenCaptureServicing,
@@ -29,7 +30,8 @@ final class CaptureCoordinator {
         notificationService: NotificationServicing,
         settings: AppSettingsReading,
         permissionsService: PermissionsServicing,
-        onPermissionMissing: @escaping @MainActor () -> Void
+        onPermissionMissing: @escaping @MainActor () -> Void,
+        onBaseURLMissing: @escaping @MainActor () -> Void
     ) {
         self.captureService = captureService
         self.ocrService = ocrService
@@ -39,6 +41,7 @@ final class CaptureCoordinator {
         self.settings = settings
         self.permissionsService = permissionsService
         self.onPermissionMissing = onPermissionMissing
+        self.onBaseURLMissing = onBaseURLMissing
     }
 
     /// 캡처 → OCR → 키 추출 → 액션(열기/복사/둘 다) / 실패 알림을 비동기로 시작한다.
@@ -50,6 +53,13 @@ final class CaptureCoordinator {
         guard permissionsService.hasScreenCapturePermission else {
             NSLog("[Baker.JiraCapture] capture aborted: missing screen recording permission")
             onPermissionMissing()
+            return
+        }
+
+        // Base URL이 없으면 캡처해도 열 주소가 없으므로 먼저 설정을 안내.
+        guard !settings.baseURL.isEmpty else {
+            NSLog("[Baker.JiraCapture] capture aborted: missing base URL")
+            onBaseURLMissing()
             return
         }
 
@@ -66,7 +76,7 @@ final class CaptureCoordinator {
                     image: image,
                     languages: settings.ocrLanguages
                 )
-                NSLog("[Baker.JiraCapture] OCR result: %@", text.isEmpty ? "(empty)" : text)
+                NSLog("%@", Self.ocrLogMessage(for: text))
 
                 let allMatches = issueKeyExtractor.allMatches(in: text)
                 guard !allMatches.isEmpty else {
@@ -111,6 +121,12 @@ final class CaptureCoordinator {
                 )
             }
         }
+    }
+
+    // MARK: - 로그
+    /// 캡처 영역에 민감한 내용이 있을 수 있으므로 원문 대신 글자 수만 남긴다.
+    static func ocrLogMessage(for text: String) -> String {
+        "[Baker.JiraCapture] OCR finished: \(text.count) characters"
     }
 
     // MARK: - 액션 실행

@@ -11,7 +11,7 @@ enum URLBuilderError: Error, Equatable {
 /// Jira 이슈 페이지 URL을 생성한다.
 ///
 /// 경로 구성 방침: 라이브러리는 경로 세그먼트를 임의로 추가하지 않는다.
-/// 사용자가 baseURL에 원하는 전체 prefix를 적고(예: `https://jira.skbroadband.com/browse/`),
+/// 사용자가 baseURL에 원하는 전체 prefix를 적고(예: `https://your-jira.example.com/browse/`),
 /// 빌더는 거기에 issueKey만 이어 붙인다. 끝 슬래시는 자동 정규화하여 중복을 방지.
 ///
 /// 예시:

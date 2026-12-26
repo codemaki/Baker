@@ -67,6 +67,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             permissionsService: permissionsService,
             onPermissionMissing: { [permissionsWindowController] in
                 permissionsWindowController.show()
+            },
+            onBaseURLMissing: { [weak self] in
+                self?.promptForBaseURL()
             }
         )
         self.captureCoordinator = coordinator
@@ -126,14 +129,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "나중에")
 
             if alert.runModal() == .alertFirstButtonReturn {
-                // Restart the app
-                let url = URL(fileURLWithPath: Bundle.main.resourcePath!)
-                let path = url.deletingLastPathComponent().deletingLastPathComponent().absoluteString
-                let task = Process()
-                task.launchPath = "/usr/bin/open"
-                task.arguments = [path]
-                task.launch()
-                NSApplication.shared.terminate(nil)
+                Task { @MainActor in
+                    do {
+                        try await AppRelauncher().relaunch()
+                    } catch {
+                        self.showError("앱을 재시작하지 못했습니다: \(error.localizedDescription)")
+                    }
+                }
             }
         }
     }
@@ -211,6 +213,20 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         settingsWindowController?.show()
+    }
+
+    /// Base URL은 기본값이 없으므로 첫 캡처 전에 입력을 안내한다.
+    private func promptForBaseURL() {
+        let alert = NSAlert()
+        alert.messageText = "Jira Base URL이 필요합니다"
+        alert.informativeText = "설정의 \"Jira 캡처\" 탭에서 이슈 키 앞까지의 주소를 입력해주세요.\n예: https://your-jira.example.com/browse/"
+        alert.addButton(withTitle: "설정 열기")
+        alert.addButton(withTitle: "취소")
+
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            openSettings()
+        }
     }
 
     @objc private func openPermissions() {
