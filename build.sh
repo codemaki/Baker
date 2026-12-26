@@ -2,7 +2,7 @@
 
 # Build script for Baker app
 #
-# xcodegen으로 Xcode 프로젝트를 생성한 뒤 xcodebuild(Release)로 빌드하고,
+# xcodegen으로 Xcode 프로젝트를 생성한 뒤 xcodebuild(Release, arm64 + x86_64)로 빌드하고,
 # 산출물을 기존과 동일한 build/Baker.app 경로로 복사한다.
 # (설치/업데이트 방법은 README 참고 — 이전과 동일)
 
@@ -36,9 +36,20 @@ xcodebuild \
     -project "$APP_NAME.xcodeproj" \
     -scheme "$APP_NAME" \
     -configuration Release \
+    -destination "generic/platform=macOS" \
     -derivedDataPath "$DERIVED_DIR" \
     -quiet \
+    ARCHS="arm64 x86_64" \
+    ONLY_ACTIVE_ARCH=NO \
     build
+
+# 한쪽 아키텍처가 빠진 앱이 배포되지 않도록 확인
+for arch in arm64 x86_64; do
+    if ! lipo "$DERIVED_DIR/Build/Products/Release/$APP_NAME.app/Contents/MacOS/$APP_NAME" -verify_arch "$arch"; then
+        echo "Error: 빌드 결과에 $arch 아키텍처가 없습니다."
+        exit 1
+    fi
+done
 
 # Copy product to the same location as before
 rm -rf "$BUILD_DIR"
