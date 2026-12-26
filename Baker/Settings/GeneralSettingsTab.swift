@@ -17,16 +17,18 @@ struct GeneralSettingsTab: View {
     var body: some View {
         Form {
             Section("자동 시작") {
-                Toggle("로그인 시 Baker 자동 실행", isOn: $loginItemEnabled)
-                    .onChange(of: loginItemEnabled) { _, newValue in
+                Toggle("로그인 시 Baker 자동 실행", isOn: Binding(
+                    get: { loginItemEnabled },
+                    // 사용자가 직접 바꿀 때만 등록/해제한다 (화면을 열 때의 상태 동기화는 제외).
+                    set: { newValue in
                         do {
                             try loginItemService.setEnabled(newValue)
                         } catch {
-                            // 실패 시 시스템 실제 상태로 되돌림.
                             NSLog("[Baker] login item toggle error: %@", String(describing: error))
-                            loginItemEnabled = loginItemService.isEnabled
                         }
+                        loginItemEnabled = loginItemService.isEnabled
                     }
+                ))
             }
 
             Section("권한") {

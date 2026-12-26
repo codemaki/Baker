@@ -22,7 +22,7 @@ configs:
 packages:
   KeyboardShortcuts:
     url: https://github.com/sindresorhus/KeyboardShortcuts
-    from: "2.0.0"
+    exactVersion: "2.4.0"
 
 settings:
   base:
@@ -73,6 +73,7 @@ targets:
       - path: BakerTests
       - path: Baker/App/AppRelauncher.swift
       - path: Baker/Features/JiraCapture/Jira
+      - path: Baker/Features/WindowManagement/FrameHistory.swift
       - path: Baker/Features/WindowManagement/WindowController.swift
       - path: Baker/Features/JiraCapture/Coordinator
       - path: Baker/Features/JiraCapture/Capture

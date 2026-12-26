@@ -3,11 +3,20 @@ import Foundation
 // MARK: - 프로토콜
 /// 텍스트에서 Jira 이슈 키(`PROJ-1234` 형태)를 추출한다.
 protocol IssueKeyExtracting {
-    /// 첫 번째 매치를 반환. 없으면 nil.
-    func firstMatch(in text: String) -> String?
-
     /// 중복을 제거한 모든 키 (등장 순서). Step 8의 다중 매치 선택 UI에서 사용.
-    func allMatches(in text: String) -> [String]
+    /// - Parameter allowedProjects: 인식할 프로젝트 키. 비어 있으면 흔한 기술 용어만 제외하고 모두 인식.
+    func allMatches(in text: String, allowedProjects: Set<String>) -> [String]
+}
+
+extension IssueKeyExtracting {
+    func allMatches(in text: String) -> [String] {
+        allMatches(in: text, allowedProjects: [])
+    }
+
+    /// 첫 번째 매치를 반환. 없으면 nil.
+    func firstMatch(in text: String) -> String? {
+        allMatches(in: text).first
+    }
 }
 
 // MARK: - 구현
@@ -29,22 +38,25 @@ final class IssueKeyExtractor: IssueKeyExtracting {
         self.regex = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9_])[A-Z][A-Z0-9]+-\d+(?![A-Za-z0-9_])"#)
     }
 
-    func firstMatch(in text: String) -> String? {
-        let range = NSRange(text.startIndex..., in: text)
-        guard
-            let match = regex.firstMatch(in: text, range: range),
-            let r = Range(match.range, in: text)
-        else { return nil }
-        return String(text[r])
-    }
-
-    func allMatches(in text: String) -> [String] {
+    func allMatches(in text: String, allowedProjects: Set<String>) -> [String] {
         let range = NSRange(text.startIndex..., in: text)
         var seen = Set<String>()
         return regex.matches(in: text, range: range).compactMap {
             guard let range = Range($0.range, in: text) else { return nil }
             let key = String(text[range])
+            let project = String(key.prefix { $0 != "-" })
+            let isAllowed = allowedProjects.isEmpty
+                ? !Self.commonNonProjects.contains(project)
+                : allowedProjects.contains(project)
+            guard isAllowed else { return nil }
             return seen.insert(key).inserted ? key : nil
         }
     }
+
+    /// 이슈 키와 모양이 같은 흔한 표준/기술 용어 (`UTF-8`, `SHA-256` 등).
+    /// 실제 프로젝트 키와 겹치면 설정에서 프로젝트 키를 지정해 인식시킬 수 있다.
+    private static let commonNonProjects: Set<String> = [
+        "UTF", "UCS", "ISO", "IEEE", "RFC", "CVE", "SHA", "MD", "AES", "RSA",
+        "CRC", "HMAC", "TLS", "SSL", "COVID", "GPT"
+    ]
 }

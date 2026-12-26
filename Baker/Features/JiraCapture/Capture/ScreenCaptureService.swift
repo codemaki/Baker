@@ -10,6 +10,17 @@ enum ScreenCaptureError: Error {
     case captureFailed(underlying: Error)
 }
 
+extension ScreenCaptureError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .noDisplayFound:
+            return "캡처할 디스플레이를 찾지 못했습니다."
+        case .captureFailed(let underlying):
+            return "화면을 캡처하지 못했습니다. 화면 기록 권한을 확인해주세요. (\(underlying.localizedDescription))"
+        }
+    }
+}
+
 // MARK: - 프로토콜
 /// 화면 캡처 서비스 추상화.
 /// Step 6부터는 자체 오버레이 + ScreenCaptureKit 조합으로 구현된다.

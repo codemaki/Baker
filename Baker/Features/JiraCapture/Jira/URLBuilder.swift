@@ -7,6 +7,16 @@ enum URLBuilderError: Error, Equatable {
     case emptyIssueKey
 }
 
+extension URLBuilderError: LocalizedError {
+    var errorDescription: String? {
+        switch self {
+        case .emptyBaseURL: return "Jira Base URL이 비어 있습니다. 설정에서 입력해주세요."
+        case .invalidBaseURL: return "Jira Base URL이 올바르지 않습니다. http:// 또는 https://로 시작하는 주소인지 설정에서 확인해주세요."
+        case .emptyIssueKey: return "이슈 키가 비어 있습니다."
+        }
+    }
+}
+
 // MARK: - 프로토콜
 /// Jira 이슈 페이지 URL을 생성한다.
 ///

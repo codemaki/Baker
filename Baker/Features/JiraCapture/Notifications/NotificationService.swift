@@ -14,9 +14,22 @@ protocol NotificationServicing {
 
 // MARK: - 구현
 /// `UNUserNotificationCenter` 래퍼.
-final class NotificationService: NotificationServicing {
+final class NotificationService: NSObject, NotificationServicing, UNUserNotificationCenterDelegate {
 
     private let center = UNUserNotificationCenter.current()
+
+    override init() {
+        super.init()
+        center.delegate = self
+    }
+
+    /// 기본 동작은 Baker가 활성 상태일 때 배너를 숨기므로 항상 표시하도록 지정.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
 
     func requestAuthorization() async {
         // 알림만 사용. 사운드/배지 미요청으로 권한 범위를 좁게 유지.

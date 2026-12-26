@@ -24,6 +24,12 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(AppSettings(defaults: defaults).baseURL, "https://example.com/browse/")
     }
 
+    func test_projectKeys_구분자와_대소문자_정리() {
+        XCTAssertEqual(AppSettings(defaults: defaults).projectKeys, [])
+        defaults.set(" proj, ABC2 ;xyz,, ", forKey: AppSettingsKeys.projectKeys)
+        XCTAssertEqual(AppSettings(defaults: defaults).projectKeys, ["PROJ", "ABC2", "XYZ"])
+    }
+
     func test_ocrLanguages_한국어가_영어보다_먼저() {
         defaults.set(true, forKey: AppSettingsKeys.ocrLanguageEnglish)
         defaults.set(true, forKey: AppSettingsKeys.ocrLanguageKorean)

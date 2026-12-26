@@ -4,6 +4,21 @@ final class IssueKeyExtractorTests: XCTestCase {
 
     private let sut = IssueKeyExtractor()
 
+    // MARK: 오탐 방지
+
+    func test_흔한_기술용어_제외() {
+        XCTAssertEqual(sut.allMatches(in: "UTF-8 SHA-256 ISO-8601 CVE-2024-1234 PROJ-123"), ["PROJ-123"])
+        XCTAssertNil(sut.firstMatch(in: "UTF-8"))
+    }
+
+    func test_지정한_프로젝트만_인식() {
+        XCTAssertEqual(sut.allMatches(in: "ABC-1 PROJ-2 XYZ-3", allowedProjects: ["PROJ"]), ["PROJ-2"])
+    }
+
+    func test_지정한_프로젝트는_기술용어와_같아도_인식() {
+        XCTAssertEqual(sut.allMatches(in: "UTF-8 SHA-256", allowedProjects: ["SHA"]), ["SHA-256"])
+    }
+
     // MARK: 한글 인접
 
     func test_한글이_붙은_키_매치() {

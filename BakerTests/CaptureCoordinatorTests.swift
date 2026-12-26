@@ -118,6 +118,34 @@ final class CaptureCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func test_configuredProjectKeysFilterMatches() async {
+        let capture = CaptureStub()
+        let ocr = OCRStub()
+        let notification = NotificationStub()
+        capture.handler = { Self.image() }
+        ocr.handler = { "ABC-1" }
+        // 허용 목록에 없는 키뿐이므로 브라우저를 열지 않고 "찾지 못함" 알림만 보낸다.
+        let sut = makeCoordinator(
+            capture: capture, ocr: ocr, notification: notification,
+            settings: SettingsStub(projectKeys: ["PROJ"])
+        )
+        sut.start()
+        await waitUntil { !sut.isRunning }
+        XCTAssertEqual(notification.bodies, ["이슈 키를 찾지 못했습니다"])
+    }
+
+    @MainActor
+    func test_errorNotificationIsReadable() async {
+        let capture = CaptureStub()
+        let notification = NotificationStub()
+        capture.handler = { throw ScreenCaptureError.noDisplayFound }
+        let sut = makeCoordinator(capture: capture, notification: notification)
+        sut.start()
+        await waitUntil { !sut.isRunning }
+        XCTAssertEqual(notification.bodies, ["오류가 발생했습니다: 캡처할 디스플레이를 찾지 못했습니다."])
+    }
+
+    @MainActor
     func test_ocrLogOmitsRecognizedText() {
         let message = CaptureCoordinator.ocrLogMessage(for: "secret PROJ-1")
         XCTAssertFalse(message.contains("secret"))
@@ -175,7 +203,11 @@ private final class OCRStub: TextRecognitionServicing {
 private final class NotificationStub: NotificationServicing {
     var handler: @MainActor () async -> Void = {}
     func requestAuthorization() async {}
-    func notify(title: String, body: String) async { await handler() }
+    private(set) var bodies: [String] = []
+    func notify(title: String, body: String) async {
+        bodies.append(body)
+        await handler()
+    }
 }
 
 private final class PermissionsStub: PermissionsServicing {
@@ -186,6 +218,7 @@ private final class PermissionsStub: PermissionsServicing {
 
 private struct SettingsStub: AppSettingsReading {
     var baseURL = "https://example.com/browse/"
+    var projectKeys: Set<String> = []
     let ocrLanguages = ["en-US"]
     let postCaptureAction = PostCaptureAction.openURL
     let showMultiMatchPicker = false

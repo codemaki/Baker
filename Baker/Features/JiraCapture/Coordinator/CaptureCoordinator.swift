@@ -78,7 +78,10 @@ final class CaptureCoordinator {
                 )
                 NSLog("%@", Self.ocrLogMessage(for: text))
 
-                let allMatches = issueKeyExtractor.allMatches(in: text)
+                let allMatches = issueKeyExtractor.allMatches(
+                    in: text,
+                    allowedProjects: settings.projectKeys
+                )
                 guard !allMatches.isEmpty else {
                     NSLog("[Baker.JiraCapture] no issue key found")
                     await notificationService.notify(
@@ -176,6 +179,8 @@ final class CaptureCoordinator {
         alert.addButton(withTitle: "취소")
 
         // LSUIElement 앱은 모달도 자동 전면화되지 않으므로 명시 활성화.
+        let focusRestorer = FocusRestorer()
+        defer { focusRestorer.restore() }
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runModal()
         let firstButton = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

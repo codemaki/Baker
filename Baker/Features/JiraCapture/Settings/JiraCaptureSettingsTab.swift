@@ -10,6 +10,9 @@ struct JiraCaptureSettingsTab: View {
     @AppStorage(AppSettingsKeys.baseURL)
     private var baseURL: String = AppSettingsDefaults.baseURL
 
+    @AppStorage(AppSettingsKeys.projectKeys)
+    private var projectKeys: String = AppSettingsDefaults.projectKeys
+
     @AppStorage(AppSettingsKeys.ocrLanguageEnglish)
     private var useEnglish: Bool = AppSettingsDefaults.useEnglish
 
@@ -33,6 +36,15 @@ struct JiraCaptureSettingsTab: View {
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .help("이슈 키 바로 앞까지의 전체 URL을 입력하세요. 끝 슬래시 유무는 자동 처리됩니다.")
+
+                TextField(
+                    "프로젝트 키 (선택)",
+                    text: $projectKeys,
+                    prompt: Text("PROJ, ABC")
+                )
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                .help("쉼표로 구분해 입력하면 해당 프로젝트의 이슈 키만 인식합니다. 비워 두면 UTF-8 같은 흔한 용어만 제외하고 모두 인식합니다.")
             }
 
             Section("글로벌 핫키") {

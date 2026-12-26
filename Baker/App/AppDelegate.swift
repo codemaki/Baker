@@ -1,7 +1,6 @@
 import Cocoa
 import ApplicationServices
 import Carbon
-import ServiceManagement
 
 // @MainActor: AppKit 콜백/타이머 등 모든 사용이 이미 메인 스레드 — 새 기능(@MainActor 서비스) 호출을 위해 명시.
 @MainActor
@@ -11,10 +10,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let windowController = WindowController()
     private var permissionCheckTimer: Timer?
     private var hasAccessibilityPermission = false
+    private let loginItemService: LoginItemServicing = LoginItemService()
 
     private var bonfireFrames: [NSImage] = []
     private var bonfireFrameIndex = 0
     private var bonfireAnimationTimer: Timer?
+    private var areScreensAsleep = false
 
     // MARK: Jira 캡처 기능 (Features/JiraCapture)
     private var captureCoordinator: CaptureCoordinator?
@@ -26,11 +27,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var autoLaunchMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Check for accessibility permissions
-        hasAccessibilityPermission = checkAccessibilityPermissions()
-        if !hasAccessibilityPermission {
-            showAccessibilityAlert()
-        }
+        hasAccessibilityPermission = AXIsProcessTrusted()
 
         setupJiraCapture()
         setupMenuBar()
@@ -38,6 +35,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Start monitoring permission status
         startPermissionMonitoring()
+
+        // 안내창은 모달이므로 메뉴바와 단축키를 모두 준비한 뒤에 띄운다.
+        if !hasAccessibilityPermission {
+            RunLoop.main.perform { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.promptForAccessibilityPermission() else { return }
+                    self.showAccessibilityAlert()
+                }
+            }
+        }
 
         print("Baker app started")
     }
@@ -53,7 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         self.permissionsWindowController = permissionsWindowController
 
         self.settingsWindowController = SettingsWindowController(
-            loginItemService: LoginItemService(),
+            loginItemService: loginItemService,
             permissionsService: permissionsService
         )
 
@@ -140,7 +147,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func checkAccessibilityPermissions() -> Bool {
+    /// 권한이 없으면 시스템 프롬프트를 띄우고 현재 상태를 반환한다.
+    private func promptForAccessibilityPermission() -> Bool {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
         return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
@@ -153,6 +161,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "시스템 설정 열기")
         alert.addButton(withTitle: "나중에")
 
+        // LSUIElement 앱은 자동 활성화되지 않아 안내창이 다른 창 뒤에 가려질 수 있다.
+        NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertFirstButtonReturn {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         }
@@ -168,7 +178,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = "Baker"
         }
 
-        startBonfireAnimation()
+        observeBonfireAnimationConditions()
+        updateBonfireAnimation()
 
         let menu = NSMenu()
 
@@ -188,7 +199,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Auto-launch toggle
         let autoLaunchItem = NSMenuItem(title: "로그인 시 자동 실행", action: #selector(toggleAutoLaunch), keyEquivalent: "")
-        autoLaunchItem.state = isAutoLaunchEnabled() ? .on : .off
+        autoLaunchItem.state = loginItemService.isEnabled ? .on : .off
         menu.addItem(autoLaunchItem)
         self.autoLaunchMenuItem = autoLaunchItem
 
@@ -257,8 +268,43 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return image
     }
 
+    /// 화면이 꺼졌거나 저전력 모드, "동작 줄이기" 상태에서는 배터리를 아끼려고 애니메이션을 멈춘다.
+    private func observeBonfireAnimationConditions() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.areScreensAsleep = true
+                self?.updateBonfireAnimation()
+            }
+        }
+        workspace.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.areScreensAsleep = false
+                self?.updateBonfireAnimation()
+            }
+        }
+        workspace.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateBonfireAnimation() }
+        }
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateBonfireAnimation() }
+        }
+    }
+
+    private func updateBonfireAnimation() {
+        let shouldAnimate = !areScreensAsleep
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if shouldAnimate {
+            startBonfireAnimation()
+        } else {
+            bonfireAnimationTimer?.invalidate()
+            bonfireAnimationTimer = nil
+        }
+    }
+
     private func startBonfireAnimation() {
-        guard !bonfireFrames.isEmpty else { return }
+        guard !bonfireFrames.isEmpty, bonfireAnimationTimer == nil else { return }
 
         // Created on MainActor, so the timer fires on the main run loop.
         bonfireAnimationTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
@@ -268,6 +314,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 button.image = self.bonfireFrames[self.bonfireFrameIndex]
             }
         }
+        // 시스템이 다른 작업과 묶어 깨울 수 있도록 여유를 준다.
+        bonfireAnimationTimer?.tolerance = 0.05
     }
 
     private func registerHotkeys() {
@@ -378,24 +426,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Auto Launch Management
 
-    private func isAutoLaunchEnabled() -> Bool {
-        return SMAppService.mainApp.status == .enabled
-    }
-
     @objc private func toggleAutoLaunch(_ sender: NSMenuItem) {
         do {
-            if sender.state == .on {
-                try SMAppService.mainApp.unregister()
-                sender.state = .off
-                print("Auto-launch disabled")
-            } else {
-                try SMAppService.mainApp.register()
-                sender.state = .on
-                print("Auto-launch enabled")
-            }
+            try loginItemService.setEnabled(sender.state != .on)
         } catch {
             showError("자동 실행 설정을 변경하는데 실패했습니다: \(error.localizedDescription)")
         }
+        sender.state = loginItemService.isEnabled ? .on : .off
     }
 
     private func showError(_ message: String) {
@@ -424,6 +461,6 @@ extension AppDelegate: NSMenuDelegate {
 
     func menuWillOpen(_ menu: NSMenu) {
         // 자동 실행 상태는 설정 탭에서도 변경될 수 있으므로 열 때마다 재조회.
-        autoLaunchMenuItem?.state = isAutoLaunchEnabled() ? .on : .off
+        autoLaunchMenuItem?.state = loginItemService.isEnabled ? .on : .off
     }
 }

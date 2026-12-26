@@ -11,7 +11,7 @@ macOS에서 키보드 단축키로 창을 제어하고, 화면 캡처로 Jira �
 - **⌃⇧K** (Control + Shift + K): 창을 화면 위쪽 절반으로 이동
 - **⌃⇧J** (Control + Shift + J): 창을 화면 아래쪽 절반으로 이동
 - **⌃⇧↩** (Control + Shift + Enter): 창 최대화
-- **⌃⇧⌫** (Control + Shift + Delete): 창 복원 (이전 크기로)
+- **⌃⇧⌫** (Control + Shift + Delete): 창 복원 (단축키로 옮기기 전의 위치와 크기로)
 
 ### Jira 캡처
 
@@ -26,7 +26,7 @@ macOS에서 키보드 단축키로 창을 제어하고, 화면 캡처로 Jira �
 3. 마우스를 떼면 OCR이 키를 인식하고 `{Base URL}{키}` 페이지를 엽니다
 4. `Esc`로 언제든 취소
 
-메뉴바 → "설정..."에서 Base URL, 캡처 단축키, OCR 언어(영어/한국어), 캡처 후
+메뉴바 → "설정..."에서 Base URL, 인식할 프로젝트 키, 캡처 단축키, OCR 언어(영어/한국어), 캡처 후
 동작(URL 열기 / 클립보드 복사 / 둘 다), 여러 키 매치 시 선택 UI 여부를 바꿀 수
 있습니다.
 
@@ -79,9 +79,12 @@ open /Applications/Baker.app
 ```bash
 ./build.sh
 pkill -f "/Applications/Baker.app/Contents/MacOS/Baker"
-cp -r build/Baker.app /Applications/
+rm -rf /Applications/Baker.app
+cp -R build/Baker.app /Applications/
 open /Applications/Baker.app
 ```
+
+> 기존 앱을 지우지 않고 덮어쓰면 이전 버전의 파일이 남아 서명이 깨질 수 있습니다.
 
 ## 권한 설정
 
@@ -128,7 +131,7 @@ macOS는 앱의 **경로/서명**을 기준으로 권한을 관리합니다. 즉
 - 접근성 권한이 제대로 설정되었는지 확인 (설치 경로가 바뀌었다면 재승인 필요)
 - 앱을 재시작
 - 시스템을 재시동
-- 디버그 로그 확인: `~/Library/Logs/Baker/baker_debug.log`
+- 디버그 로그 확인: `log stream --level debug --predicate 'subsystem == "com.baker.app"'`
 
 ### 빌드가 실패하는 경우
 - Xcode가 설치되어 있는지 확인 (App Store). `xcode-select`가 Command Line

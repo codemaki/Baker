@@ -8,6 +8,7 @@ final class RegionSelector {
 
     private var windows: [SelectionOverlayWindow] = []
     private var continuation: CheckedContinuation<CGRect?, Never>?
+    private var focusRestorer: FocusRestorer?
 
     /// 영역 선택 UI를 띄우고 사용자 입력을 기다린다.
     /// 동시에 두 번 호출되면 두 번째는 즉시 nil을 반환(중복 표시 방지).
@@ -16,6 +17,8 @@ final class RegionSelector {
 
         let screens = NSScreen.screens
         guard !screens.isEmpty else { return nil }
+
+        focusRestorer = FocusRestorer()
 
         return await withCheckedContinuation { (cont: CheckedContinuation<CGRect?, Never>) in
             self.continuation = cont
@@ -53,6 +56,8 @@ final class RegionSelector {
             window.orderOut(nil)
         }
         windows.removeAll()
+        focusRestorer?.restore()
+        focusRestorer = nil
 
         cont.resume(returning: rect)
     }

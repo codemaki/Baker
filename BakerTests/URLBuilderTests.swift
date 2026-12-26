@@ -95,4 +95,10 @@ final class URLBuilderTests: XCTestCase {
             }
         }
     }
+
+    func test_errorsHaveReadableDescriptions() {
+        for error in [URLBuilderError.emptyBaseURL, .invalidBaseURL] {
+            XCTAssertTrue(error.localizedDescription.contains("Jira Base URL"), error.localizedDescription)
+        }
+    }
 }

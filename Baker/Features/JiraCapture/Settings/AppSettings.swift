@@ -6,6 +6,7 @@ import Foundation
 enum AppSettingsKeys {
     // "jira." 프리픽스: 향후 다른 기능의 설정 키와 충돌하지 않도록 기능별 네임스페이스.
     static let baseURL = "jira.baseURL"
+    static let projectKeys = "jira.projectKeys"
     static let ocrLanguageEnglish = "jira.ocrLanguage.english"
     static let ocrLanguageKorean = "jira.ocrLanguage.korean"
     static let postCaptureAction = "jira.postCaptureAction"
@@ -39,6 +40,7 @@ enum AppSettingsDefaults {
     /// (URLBuilder는 경로 세그먼트를 추가하지 않으며 끝 슬래시만 정규화.)
     /// 조직마다 다르므로 기본값은 비워 두고, 캡처 시 비어 있으면 설정을 안내한다.
     static let baseURL = ""
+    static let projectKeys = ""
     static let useEnglish = true
     static let useKorean = false
     static let postCaptureAction: PostCaptureAction = .openURL
@@ -50,6 +52,8 @@ enum AppSettingsDefaults {
 /// Coordinator가 매 호출마다 최신 값을 읽어 캡처 동작에 즉시 반영.
 protocol AppSettingsReading {
     var baseURL: String { get }
+    /// 인식할 프로젝트 키. 비어 있으면 제한하지 않음.
+    var projectKeys: Set<String> { get }
     var ocrLanguages: [String] { get }
     var postCaptureAction: PostCaptureAction { get }
     var showMultiMatchPicker: Bool { get }
@@ -69,6 +73,16 @@ final class AppSettings: AppSettingsReading {
     var baseURL: String {
         let stored = defaults.string(forKey: AppSettingsKeys.baseURL) ?? AppSettingsDefaults.baseURL
         return stored.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "PROJ, ABC"처럼 쉼표나 공백으로 구분해 입력한 값. 소문자로 적어도 대문자로 맞춘다.
+    var projectKeys: Set<String> {
+        let stored = defaults.string(forKey: AppSettingsKeys.projectKeys) ?? AppSettingsDefaults.projectKeys
+        return Set(
+            stored.uppercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+        )
     }
 
     var ocrLanguages: [String] {
